@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>未來製造所線上預約系統</title>
+<!--
+  未來製造所線上預約系統 — 前台（Vue 3 CDN 單檔版）
+  一個 index.html 搞定，不用 build：GitHub Pages 直接放就能跑。
+  部署：把下方 API_URL 改成 Apps Script 網頁應用程式的 /exec 網址。
+  若把本檔放進 Apps Script 專案（檔名 index），前端會自動改用
+  google.script.run 呼叫 Code.gs 的 api()，API_URL 不用填。
+  後端 Code.gs 與原生 JS 版完全相同，不需修改。
+-->
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<style>
+  :root{
+    --green:#14532d; --green2:#166534; --orange:#ea580c; --bg:#f7f7f2;
+    --card:#fff; --text:#1f2937; --muted:#6b7280; --border:#e5e7eb;
+    --ok:#dcfce7; --partial:#fef9c3; --full:#fee2e2; --blocked:#e5e7eb;
+  }
+  *{box-sizing:border-box}
+  [v-cloak]{display:none}
+  body{margin:0;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+       background:var(--bg);color:var(--text)}
+  header{background:var(--green);color:#fff;padding:28px 20px;position:relative;overflow:hidden}
+  header::after{content:"";position:absolute;right:-60px;top:-60px;width:220px;height:220px;
+    border:28px solid rgba(255,255,255,.14);border-radius:50%}
+  header .school{font-size:14px;letter-spacing:.2em;opacity:.85}
+  header h1{margin:6px 0;font-size:34px}
+  header p{margin:0;opacity:.92}
+  .tags{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;position:relative;z-index:1}
+  .tag{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);
+       padding:4px 12px;border-radius:999px;font-size:13px}
+  nav{display:flex;gap:6px;flex-wrap:wrap;padding:12px 16px 0;max-width:1080px;margin:auto}
+  nav button{border:1px solid var(--border);background:var(--card);padding:9px 16px;
+    border-radius:999px;cursor:pointer;font-size:15px}
+  nav button.active{background:var(--green2);color:#fff;border-color:var(--green2)}
+  main{max-width:1080px;margin:auto;padding:16px}
+  section.tab{background:var(--card);border:1px solid var(--border);
+    border-radius:14px;padding:20px}
+  h2{margin-top:0;color:var(--green)}
+  label{display:block;margin:14px 0 6px;font-weight:600}
+  input,select,textarea{width:100%;padding:10px;border:1px solid var(--border);
+    border-radius:8px;font-size:16px;background:#fff}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .btn{background:var(--green2);color:#fff;border:0;padding:11px 22px;border-radius:9px;
+    font-size:16px;cursor:pointer;margin-top:16px}
+  .btn.secondary{background:#fff;color:var(--green2);border:1px solid var(--green2)}
+  .btn.danger{background:#b91c1c}
+  .btn.small{padding:5px 12px;font-size:14px;margin:0}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .msg{margin-top:14px;padding:12px;border-radius:9px;white-space:pre-wrap}
+  .msg.ok{background:var(--ok)}
+  .msg.err{background:var(--full)}
+  .hint{color:var(--muted);font-size:14px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{border:1px solid var(--border);background:#fff;border-radius:9px;
+    padding:8px 12px;cursor:pointer;font-size:14px}
+  .chip.selected{background:var(--green2);color:#fff;border-color:var(--green2)}
+  .days{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+  .day{border:1px solid var(--border);background:#fff;border-radius:9px;
+    padding:7px 10px;cursor:pointer;text-align:center;font-size:13px;min-width:62px}
+  .day.selected{background:var(--green2);color:#fff}
+  .day.closed{opacity:.45}
+  .gridwrap{overflow-x:auto}
+  table.grid{border-collapse:collapse;min-width:760px;width:100%}
+  table.grid th,table.grid td{border:1px solid var(--border);padding:8px;text-align:center;font-size:14px}
+  table.grid th{background:#f0fdf4}
+  table.grid td.period{text-align:left;white-space:nowrap;background:#fafafa;
+    position:sticky;left:0;font-weight:600}
+  td.available{background:var(--ok);cursor:pointer}
+  td.partial{background:var(--partial);cursor:pointer}
+  td.full{background:var(--full)}
+  td.blocked{background:var(--blocked);color:var(--muted)}
+  table.list{border-collapse:collapse;width:100%;font-size:14px}
+  table.list th,table.list td{border:1px solid var(--border);padding:7px;text-align:left}
+  .badge{padding:2px 9px;border-radius:999px;font-size:12px;background:var(--ok)}
+  .badge.pending{background:var(--partial)}
+  #gameBoard{position:relative;height:340px;border:2px solid var(--green2);
+    border-radius:12px;background:linear-gradient(#ecfdf5,#fefce8);overflow:hidden}
+  #player{position:absolute;width:34px;height:34px;border-radius:50%;
+    background:var(--orange);color:#fff;display:flex;align-items:center;
+    justify-content:center;font-size:18px;transition:left .12s,top .12s}
+  .leaf,.partner{position:absolute;font-size:24px;transform:translate(-50%,-50%)}
+  .partner{font-size:30px}
+  .dpad{display:grid;grid-template-columns:52px 52px 52px;gap:6px;justify-content:center;margin-top:12px}
+  .dpad button{height:48px;font-size:18px;border:1px solid var(--border);
+    background:#fff;border-radius:9px;cursor:pointer}
+  footer{max-width:1080px;margin:auto;padding:8px 16px 30px;color:var(--muted);
+    display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+  footer button{background:none;border:0;color:var(--green2);cursor:pointer;font-size:14px}
+</style>
+</head>
+<body>
+<div id="app" v-cloak>
+<header>
+  <div class="school">臺北市立木柵國中</div>
+  <h1>未來製造所</h1>
+  <p>老師專屬的共備與交流空間，手機就能預約，不用登入，用 Email 即可完成。</p>
+  <div class="tags">
+    <span class="tag">開放日 週一至週五</span><span class="tag">整節預約</span>
+    <span class="tag">全區須審核</span><span class="tag">使用集點 10 點兌換</span>
+  </div>
+</header>
+
+<nav>
+  <button v-for="t in tabs" :key="t.id" :class="{active: tab === t.id}"
+          @click="switchTab(t.id)">{{ t.label }}</button>
+</nav>
+
+<main>
+  <!-- 使用須知 -->
+  <section class="tab" v-if="tab === 'rules'">
+    <h2>場地使用須知</h2>
+    <h3>一、使用前</h3>
+    <ul>
+      <li>使用日前 30 天起開放登記，依登記順序受理，分區獨立登記。</li>
+      <li>全區預約須備註事由，經輔導室審核通過才成立。</li>
+      <li>不用登入，以姓名與 Email 完成預約；預約成立會給一組取消代碼，請保存。</li>
+      <li>無法使用時請主動取消，把時段讓給其他老師。</li>
+      <li>使用前 10 分鐘至輔導室借感應卡。</li>
+    </ul>
+    <h3>二、使用中</h3>
+    <ul><li>茶點自備。</li><li>輕聲共享，不打擾其他區域使用者。</li></ul>
+    <h3>三、使用後</h3>
+    <ul><li>清理環境、設備歸位、關閉水電。</li><li>歸還感應卡至輔導室。</li></ul>
+    <h3>集點活動</h3>
+    <p>每使用 1 次集 1 點，滿 10 點可兌換 1 包咖啡包（至輔導室兌換）。</p>
+    <h3>區域與人數上限</h3>
+    <ul>
+      <li v-for="a in areas" :key="a.id">
+        {{ a.name }}：最多 {{ a.capacity }} {{ a.unit }}<span v-if="a.needsReview">（須審核）</span>
+      </li>
+    </ul>
+    <button class="btn" @click="switchTab('book')">開始預約</button>
+  </section>
+
+  <!-- 預約總覽 -->
+  <section class="tab" v-if="tab === 'overview'">
+    <h2>預約總覽</h2>
+    <p class="hint">綠色可預約、黃色部分預約、紅色額滿／已預約、灰色封鎖／不開放。
+      數字為已登記／上限，點綠色或黃色格子直接預約。總覽不顯示預約者姓名。</p>
+    <div class="row">
+      <button class="btn secondary small" @click="weekOffset--">前 7 天</button>
+      <button class="btn secondary small" @click="backToToday">回到今天</button>
+      <button class="btn secondary small" @click="weekOffset++">後 7 天</button>
+    </div>
+    <div class="days">
+      <button v-for="d in weekDays" :key="d.date" class="day"
+              :class="{selected: d.date === overviewDate, closed: d.closed}"
+              @click="pickDay(d.date)">
+        {{ d.date.slice(5) }}<br>週{{ d.weekday }}<span v-if="d.closed"><br>不開放</span>
+      </button>
+    </div>
+    <div class="gridwrap" v-if="overview">
+      <table class="grid">
+        <tr>
+          <th>節次</th>
+          <th v-for="a in areas" :key="a.id">
+            {{ a.name }}<br><span class="hint">上限 {{ a.capacity }}{{ a.unit }}</span>
+          </th>
+        </tr>
+        <tr v-for="row in overview.grid" :key="row.periodId">
+          <td class="period">{{ periodLabel(row.periodId) }}</td>
+          <td v-for="a in areas" :key="a.id" :class="row.cells[a.id].status"
+              @click="cellClick(row.periodId, a.id, row.cells[a.id].status)">
+            {{ row.cells[a.id].status === 'blocked' ? '封鎖'
+               : row.cells[a.id].booked + '/' + row.cells[a.id].capacity }}
+          </td>
+        </tr>
+      </table>
+    </div>
+    <div class="msg" v-if="overviewMsg.text" :class="overviewMsg.ok ? 'ok' : 'err'">
+      {{ overviewMsg.text }}</div>
+  </section>
+
+  <!-- 我要預約 -->
+  <section class="tab" v-if="tab === 'book'">
+    <h2>我要預約</h2>
+    <label>1. 選擇日期（30 天內，週一至週五）</label>
+    <input type="date" v-model="form.date" :min="today" :max="maxDate">
+    <label>2. 選擇節次（可複選）</label>
+    <div class="chips">
+      <button type="button" v-for="p in periods" :key="p.id" class="chip"
+              :class="{selected: form.periodIds.includes(p.id)}"
+              @click="togglePeriod(p.id)">{{ p.label }} {{ p.time }}</button>
+    </div>
+    <p class="hint">{{ form.periodIds.length ? '已選 ' + form.periodIds.length + ' 節' : '尚未選擇節次' }}</p>
+    <label>3. 選擇區域</label>
+    <div class="chips">
+      <button type="button" v-for="a in areas" :key="a.id" class="chip"
+              :class="{selected: form.areaId === a.id}" @click="form.areaId = a.id">
+        {{ a.name }}（上限 {{ a.capacity }}{{ a.unit }}<span v-if="a.needsReview">・須審核</span>）
+      </button>
+    </div>
+    <label>4. 人數</label>
+    <div class="row">
+      <button class="btn secondary small" @click="form.headcount = Math.max(1, form.headcount - 1)">−</button>
+      <input type="number" v-model.number="form.headcount" min="1"
+             :max="selectedArea ? selectedArea.capacity : 1" style="width:90px">
+      <button class="btn secondary small" @click="form.headcount++">＋</button>
+      <span class="hint" v-if="selectedArea">
+        {{ selectedArea.name }}上限 {{ selectedArea.capacity }} {{ selectedArea.unit }}</span>
+    </div>
+    <label>5. 使用用途</label>
+    <select v-model="form.purpose">
+      <option v-for="p in purposes" :key="p">{{ p }}</option>
+    </select>
+    <label>6. 姓名</label>
+    <input v-model.trim="form.name" autocomplete="name">
+    <label>Email</label>
+    <input v-model.trim="form.email" type="email" autocomplete="email">
+    <label>備註（全區必填事由）</label>
+    <textarea v-model.trim="form.note" rows="3"></textarea>
+    <button class="btn" :disabled="submitting" @click="submitBooking">
+      送出預約<span v-if="form.periodIds.length">（共 {{ form.periodIds.length }} 節）</span>
+    </button>
+    <div class="msg" v-if="bookMsg.text" :class="bookMsg.ok ? 'ok' : 'err'">{{ bookMsg.text }}</div>
+  </section>
+
+  <!-- 取消預約 -->
+  <section class="tab" v-if="tab === 'cancel'">
+    <h2>取消預約</h2>
+    <p class="hint">輸入預約時的 Email 與取消代碼，查詢後即可取消整組預約。</p>
+    <label>Email</label>
+    <input v-model.trim="cancelForm.email" type="email" autocomplete="email">
+    <label>取消代碼</label>
+    <input v-model.trim="cancelForm.cancelCode" style="text-transform:uppercase">
+    <div class="row">
+      <button class="btn" @click="lookupBooking">查詢我的預約</button>
+      <button class="btn danger" @click="cancelBooking">取消這組預約</button>
+    </div>
+    <div class="msg" v-if="cancelMsg.text" :class="cancelMsg.ok ? 'ok' : 'err'">{{ cancelMsg.text }}</div>
+    <div class="gridwrap" style="margin-top:14px" v-if="myBookings.length">
+      <table class="list">
+        <tr><th>日期</th><th>節次</th><th>區域</th><th>人數</th><th>用途</th><th>狀態</th></tr>
+        <tr v-for="(b, i) in myBookings" :key="i">
+          <td>{{ b.date }}</td><td>{{ b.periodLabel }}</td><td>{{ b.areaName }}</td>
+          <td>{{ b.headcount }}</td><td>{{ b.purpose }}</td>
+          <td><span class="badge" :class="{pending: b.status === 'pending'}">
+            {{ b.status === 'pending' ? '待審核' : '已成立' }}</span></td>
+        </tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- 探險遊戲 -->
+  <section class="tab" v-if="tab === 'game'">
+    <h2>🎮 未來製造所大冒險</h2>
+    <p>在五個區域收集 5 片茶葉片、與 4 位夥伴對話，再通過守護者測驗。</p>
+    <p class="hint">茶葉片 {{ game.leaves }}/5　已對話 {{ game.talked }}/4</p>
+    <div id="gameBoard">
+      <div class="leaf" v-for="(l, i) in game.leafPos" :key="'leaf' + i" v-show="!l.got"
+           :style="{left: l.x + '%', top: l.y + '%'}">🍃</div>
+      <div class="partner" v-for="(p, i) in game.partners" :key="'partner' + i"
+           :style="{left: p.x + '%', top: p.y + '%'}">{{ p.talked ? '😊' : '🧑‍🏫' }}</div>
+      <div id="player" :style="{left: 'calc(' + game.x + '% - 17px)',
+                                 top: 'calc(' + game.y + '% - 17px)'}">🧑</div>
+    </div>
+    <div class="dpad">
+      <span></span><button @click="movePlayer(0, -6)">↑</button><span></span>
+      <button @click="movePlayer(-5, 0)">←</button>
+      <button @click="movePlayer(0, 6)">↓</button>
+      <button @click="movePlayer(5, 0)">→</button>
+    </div>
+    <p class="hint">電腦可用方向鍵或 WASD 移動，手機用上方按鈕。</p>
+    <button class="btn secondary" @click="newGame">重新開始</button>
+    <div class="msg" v-if="gameMsg.text" :class="gameMsg.ok ? 'ok' : 'err'">{{ gameMsg.text }}</div>
+  </section>
+
+  <!-- 管理後台 -->
+  <section class="tab" v-if="tab === 'admin'">
+    <h2>管理後台</h2>
+    <div v-if="!adminToken">
+      <label>管理密碼</label>
+      <input v-model="adminPassword" type="password" autocomplete="current-password"
+             @keyup.enter="adminLogin">
+      <button class="btn" @click="adminLogin">登入</button>
+      <p class="hint">密碼在 Apps Script 後端驗證（指令碼屬性中的雜湊），不會出現在前端程式碼。</p>
+    </div>
+    <div v-else>
+      <div class="row">
+        <button class="btn secondary small" @click="loadAdmin">重新整理</button>
+        <button class="btn secondary small" @click="exportCsv">匯出 CSV</button>
+        <button class="btn secondary small" @click="adminLogout">登出</button>
+      </div>
+      <h3>預約清單（全區待審核在這裡核准／駁回）</h3>
+      <div class="gridwrap">
+        <table class="list">
+          <tr><th>日期</th><th>節次</th><th>區域</th><th>人數</th><th>用途</th>
+              <th>姓名</th><th>Email</th><th>備註</th><th>狀態</th><th>操作</th></tr>
+          <tr v-for="g in adminGroups" :key="g.groupId">
+            <td>{{ g.first.date }}</td>
+            <td><span v-for="(r, i) in g.rows" :key="i">{{ r.periodLabel }}<br></span></td>
+            <td>{{ g.first.areaName }}</td><td>{{ g.first.headcount }}</td>
+            <td>{{ g.first.purpose }}</td><td>{{ g.first.name }}</td>
+            <td>{{ g.first.email }}</td><td>{{ g.first.note }}</td>
+            <td><span class="badge" :class="{pending: g.first.status === 'pending'}">
+              {{ g.first.status === 'pending' ? '待審核' : '已成立' }}</span></td>
+            <td>
+              <template v-if="g.first.status === 'pending'">
+                <button class="btn small" @click="adminReview(g.groupId, true)">核准</button>
+                <button class="btn small danger" @click="adminReview(g.groupId, false)">駁回</button>
+              </template>
+              <button class="btn small secondary" @click="adminCancel(g.groupId)">取消</button>
+            </td>
+          </tr>
+          <tr v-if="!adminGroups.length"><td colspan="10">目前沒有預約</td></tr>
+        </table>
+      </div>
+      <h3>封鎖時段</h3>
+      <div class="row">
+        <input type="date" v-model="blockForm.date" style="width:auto">
+        <select v-model="blockForm.periodId" style="width:auto">
+          <option v-for="p in periods" :key="p.id" :value="p.id">{{ p.label }} {{ p.time }}</option>
+        </select>
+        <select v-model="blockForm.areaId" style="width:auto">
+          <option value="">全部區域</option>
+          <option v-for="a in areas" :key="a.id" :value="a.id">{{ a.name }}</option>
+        </select>
+        <input v-model.trim="blockForm.reason" placeholder="原因（選填）" style="width:180px">
+        <button class="btn small" @click="addBlock">新增封鎖</button>
+      </div>
+      <div class="gridwrap" style="margin-top:10px">
+        <table class="list">
+          <tr><th>日期</th><th>節次</th><th>區域</th><th>原因</th><th></th></tr>
+          <tr v-for="bl in adminData.blocks" :key="bl.id">
+            <td>{{ bl.date }}</td><td>{{ periodLabel(bl.periodId) }}</td>
+            <td>{{ bl.areaId ? areaName(bl.areaId) : '全部區域' }}</td><td>{{ bl.reason }}</td>
+            <td><button class="btn small secondary" @click="removeBlock(bl.id)">解除</button></td>
+          </tr>
+          <tr v-if="!adminData.blocks.length"><td colspan="5">目前沒有封鎖時段</td></tr>
+        </table>
+      </div>
+      <h3>集點兌換（滿 10 點換 1 包咖啡包）</h3>
+      <div class="gridwrap">
+        <table class="list">
+          <tr><th>Email</th><th>目前點數</th><th></th></tr>
+          <tr v-for="x in adminData.points" :key="x.email">
+            <td>{{ x.email }}</td><td>{{ x.points }}</td>
+            <td><button v-if="x.points >= 10" class="btn small"
+                        @click="redeem(x.email)">兌換咖啡包（扣 10 點）</button></td>
+          </tr>
+          <tr v-if="!adminData.points.length"><td colspan="3">目前沒有集點紀錄</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="msg" v-if="adminMsg.text" :class="adminMsg.ok ? 'ok' : 'err'">{{ adminMsg.text }}</div>
+  </section>
+</main>
+
+<footer>
+  <span>臺北市立木柵國中・未來製造所　聯絡信箱：counmain@mcjhs.tp.edu.tw</span>
+  <button @click="switchTab('admin')">管理後台</button>
+</footer>
+</div>
+
+<script>
+'use strict';
+/* ===== 設定：GitHub Pages 部署時，把 Apps Script /exec 網址填在這裡 ===== */
+var API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
+
+/* ===== 與後端溝通：Apps Script 內用 google.script.run，GitHub Pages 用 fetch ===== */
+function callApi(action, payload) {
+  function unwrap(res, resolve, reject) {
+    if (res && res.ok) resolve(res.data);
+    else reject(new Error((res && res.error) || '後端回傳錯誤'));
+  }
+  if (window.google && google.script && google.script.run) {
+    return new Promise(function (resolve, reject) {
+      google.script.run
+        .withSuccessHandler(function (res) { unwrap(res, resolve, reject); })
+        .withFailureHandler(reject)
+        .api(action, payload || {});
+    });
+  }
+  if (API_URL.indexOf('PASTE_') === 0) {
+    return Promise.reject(new Error('尚未設定 API_URL：請把 Apps Script 網頁應用程式 /exec 網址填入 index.html。'));
+  }
+  // text/plain 避免 CORS preflight；body 仍是 JSON 字串，Code.gs doPost 會解析。
+  return fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: action, payload: payload || {} })
+  }).then(function (r) { return r.json(); })
+    .then(function (res) {
+      return new Promise(function (resolve, reject) { unwrap(res, resolve, reject); });
+    });
+}
+
+/* ===== 日期工具 ===== */
+function fmtDate(d) {
+  var p = function (n) { return ('0' + n).slice(-2); };
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+function todayStr() { return fmtDate(new Date()); }
+function addDays(dateStr, n) {
+  var d = new Date(dateStr + 'T00:00:00'); d.setDate(d.getDate() + n); return fmtDate(d);
+}
+
+var createApp = Vue.createApp;
+var ref = Vue.ref, reactive = Vue.reactive, computed = Vue.computed, onMounted = Vue.onMounted;
+
+createApp({
+  setup: function () {
+    var tabs = [
+      { id: 'rules', label: '使用須知' }, { id: 'overview', label: '預約總覽' },
+      { id: 'book', label: '我要預約' }, { id: 'cancel', label: '取消預約' },
+      { id: 'game', label: '🎮 探險遊戲' }, { id: 'admin', label: '管理後台' }
+    ];
+    var tab = ref('rules');
+    var areas = ref([]), periods = ref([]), purposes = ref([]);
+    var today = todayStr(), maxDate = addDays(today, 30);
+
+    function msg() { return reactive({ text: '', ok: true }); }
+    function setMsg(m, text, ok) { m.text = text; m.ok = ok; }
+    var overviewMsg = msg(), bookMsg = msg(), cancelMsg = msg(),
+        adminMsg = msg(), gameMsg = msg();
+
+    function areaName(id) {
+      var a = areas.value.filter(function (x) { return x.id === id; })[0];
+      return a ? a.name : id;
+    }
+    function periodLabel(id) {
+      var p = periods.value.filter(function (x) { return x.id === id; })[0];
+      return p ? p.label + ' ' + p.time : id;
+    }
+
+    /* ===== 分頁 ===== */
+    function switchTab(name) {
+      tab.value = name;
+      if (name === 'overview') loadOverview();
+      if (name === 'admin' && adminToken.value) loadAdmin();
+    }
+
+    /* ===== 預約總覽 ===== */
+    var weekOffset = ref(0), overviewDate = ref(today), overview = ref(null);
+    var weekDays = computed(function () {
+      var start = addDays(today, weekOffset.value * 7);
+      var names = ['日', '一', '二', '三', '四', '五', '六'];
+      var days = [];
+      for (var i = 0; i < 7; i++) {
+        var ds = addDays(start, i);
+        var d = new Date(ds + 'T00:00:00');
+        days.push({ date: ds, weekday: names[d.getDay()],
+                    closed: d.getDay() === 0 || d.getDay() === 6 });
+      }
+      return days;
+    });
+    function backToToday() {
+      weekOffset.value = 0; overviewDate.value = today; loadOverview();
+    }
+    function pickDay(date) { overviewDate.value = date; loadOverview(); }
+    function loadOverview() {
+      callApi('overview', { date: overviewDate.value }).then(function (data) {
+        overview.value = data; setMsg(overviewMsg, '', true);
+      }).catch(function (err) { setMsg(overviewMsg, err.message, false); });
+    }
+    function cellClick(periodId, areaId, status) {
+      if (status !== 'available' && status !== 'partial') return;
+      form.date = overviewDate.value;
+      form.periodIds = [periodId];
+      form.areaId = areaId;
+      switchTab('book');
+    }
+
+    /* ===== 我要預約 ===== */
+    var form = reactive({
+      date: today, periodIds: [], areaId: '', headcount: 1,
+      purpose: '', name: '', email: '', note: ''
+    });
+    var submitting = ref(false);
+    var selectedArea = computed(function () {
+      return areas.value.filter(function (a) { return a.id === form.areaId; })[0] || null;
+    });
+    function togglePeriod(id) {
+      var i = form.periodIds.indexOf(id);
+      if (i >= 0) form.periodIds.splice(i, 1); else form.periodIds.push(id);
+    }
+    function submitBooking() {
+      submitting.value = true;
+      callApi('createBooking', {
+        date: form.date, periodIds: form.periodIds.slice(), areaId: form.areaId,
+        headcount: form.headcount, purpose: form.purpose,
+        name: form.name, email: form.email, note: form.note
+      }).then(function (res) {
+        setMsg(bookMsg, res.message + '\n取消代碼：' + res.cancelCode +
+          '\n（取消時需要 Email + 這組代碼，請拍照或抄下來）', true);
+        form.periodIds = [];
+      }).catch(function (err) {
+        setMsg(bookMsg, err.message, false);
+      }).then(function () { submitting.value = false; });
+    }
+
+    /* ===== 查詢 / 取消 ===== */
+    var cancelForm = reactive({ email: '', cancelCode: '' });
+    var myBookings = ref([]);
+    function lookupBooking() {
+      callApi('lookup', { email: cancelForm.email, cancelCode: cancelForm.cancelCode })
+        .then(function (res) {
+          myBookings.value = res.bookings;
+          setMsg(cancelMsg, '目前集點：' + res.points + ' 點（滿 10 點換 1 包咖啡包）', true);
+        }).catch(function (err) { setMsg(cancelMsg, err.message, false); });
+    }
+    function cancelBooking() {
+      if (!confirm('確定要取消這組預約嗎？')) return;
+      callApi('cancel', { email: cancelForm.email, cancelCode: cancelForm.cancelCode })
+        .then(function (res) {
+          myBookings.value = [];
+          setMsg(cancelMsg, '已取消 ' + res.cancelled + ' 節預約。', true);
+        }).catch(function (err) { setMsg(cancelMsg, err.message, false); });
+    }
+
+    /* ===== 管理後台 ===== */
+    var adminPassword = ref('');
+    var adminToken = ref(sessionStorage.getItem('fmAdminToken') || '');
+    var adminData = reactive({ bookings: [], blocks: [], points: [] });
+    var blockForm = reactive({ date: today, periodId: '', areaId: '', reason: '' });
+    var adminGroups = computed(function () {
+      var groups = {}, order = [];
+      adminData.bookings.forEach(function (b) {
+        if (!groups[b.groupId]) {
+          groups[b.groupId] = { groupId: b.groupId, first: b, rows: [] };
+          order.push(groups[b.groupId]);
+        }
+        groups[b.groupId].rows.push(b);
+      });
+      return order;
+    });
+    function adminCall(action, payload) {
+      payload = payload || {}; payload.token = adminToken.value;
+      return callApi(action, payload).catch(function (err) {
+        if (/登入/.test(err.message)) adminLogout();
+        throw err;
+      });
+    }
+    function adminLogin() {
+      callApi('adminLogin', { password: adminPassword.value }).then(function (res) {
+        adminToken.value = res.token;
+        sessionStorage.setItem('fmAdminToken', res.token);
+        adminPassword.value = '';
+        setMsg(adminMsg, '登入成功（有效 8 小時）。', true);
+        loadAdmin();
+      }).catch(function (err) { setMsg(adminMsg, err.message, false); });
+    }
+    function adminLogout() {
+      adminToken.value = '';
+      sessionStorage.removeItem('fmAdminToken');
+    }
+    function loadAdmin() {
+      adminCall('adminList').then(function (data) {
+        adminData.bookings = data.bookings;
+        adminData.blocks = data.blocks;
+        adminData.points = data.points;
+        if (!blockForm.periodId && periods.value.length) {
+          blockForm.periodId = periods.value[0].id;
+        }
+      }).catch(function (err) { setMsg(adminMsg, err.message, false); });
+    }
+    function adminReview(groupId, approve) {
+      adminCall('adminReview', { groupId: groupId, approve: approve })
+        .then(loadAdmin).catch(function (e) { setMsg(adminMsg, e.message, false); });
+    }
+    function adminCancel(groupId) {
+      if (!confirm('確定取消這組預約？')) return;
+      adminCall('adminCancel', { groupId: groupId })
+        .then(loadAdmin).catch(function (e) { setMsg(adminMsg, e.message, false); });
+    }
+    function addBlock() {
+      adminCall('adminBlock', {
+        date: blockForm.date, periodId: blockForm.periodId,
+        areaId: blockForm.areaId, reason: blockForm.reason
+      }).then(function () {
+        setMsg(adminMsg, '已新增封鎖時段。', true); loadAdmin();
+      }).catch(function (e) { setMsg(adminMsg, e.message, false); });
+    }
+    function removeBlock(id) {
+      adminCall('adminUnblock', { id: id })
+        .then(loadAdmin).catch(function (e) { setMsg(adminMsg, e.message, false); });
+    }
+    function redeem(email) {
+      adminCall('adminRedeem', { email: email }).then(function (res) {
+        setMsg(adminMsg, res.email + ' 已兌換，剩餘 ' + res.pointsLeft + ' 點。', true);
+        loadAdmin();
+      }).catch(function (e) { setMsg(adminMsg, e.message, false); });
+    }
+    function exportCsv() {
+      var head = ['date', 'period', 'area', 'headcount', 'purpose', 'name', 'email', 'note', 'status'];
+      var lines = [head.join(',')].concat(adminData.bookings.map(function (b) {
+        return [b.date, b.periodLabel, b.areaName, b.headcount, b.purpose,
+                b.name, b.email, b.note, b.status]
+          .map(function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; })
+          .join(',');
+      }));
+      var blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'future-maker-bookings.csv';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    /* ===== 探險遊戲（純前端） ===== */
+    var game = reactive({});
+    function newGame() {
+      game.x = 8; game.y = 80; game.leaves = 0; game.talked = 0;
+      game.done = false; game.startedAt = Date.now();
+      game.leafPos = [[15, 20], [38, 65], [55, 25], [75, 60], [90, 18]]
+        .map(function (p) { return { x: p[0], y: p[1], got: false }; });
+      game.partners = [
+        { x: 25, y: 45, name: '心生區夥伴', line: '心生區最多 4 人，適合小組深談。', talked: false },
+        { x: 48, y: 40, name: '吧檯夥伴', line: '吧檯聊聊區最多 4 人，茶點記得自備。', talked: false },
+        { x: 68, y: 80, name: '木育區夥伴', line: '木育區最多 4 人，設備用完要歸位。', talked: false },
+        { x: 88, y: 45, name: '沙發區夥伴', line: '沙發交流區最多 8 人，全區預約要審核喔。', talked: false }
+      ];
+      setMsg(gameMsg, '', true);
+    }
+    function movePlayer(dx, dy) {
+      if (game.done) return;
+      game.x = Math.min(96, Math.max(3, game.x + dx));
+      game.y = Math.min(93, Math.max(6, game.y + dy));
+      game.leafPos.forEach(function (l) {
+        if (!l.got && Math.abs(l.x - game.x) < 6 && Math.abs(l.y - game.y) < 9) {
+          l.got = true; game.leaves++;
+          setMsg(gameMsg, '收集到茶葉片（' + game.leaves + '/5）', true);
+        }
+      });
+      game.partners.forEach(function (p) {
+        if (!p.talked && Math.abs(p.x - game.x) < 6 && Math.abs(p.y - game.y) < 9) {
+          p.talked = true; game.talked++;
+          setMsg(gameMsg, p.name + '：「' + p.line + '」', true);
+        }
+      });
+      if (game.leaves === 5 && game.talked === 4) quiz();
+    }
+    function quiz() {
+      var answer = prompt('守護者測驗：全區預約需要經過哪個單位審核？\n（提示：使用須知裡有寫）');
+      if (answer && answer.indexOf('輔導室') >= 0) {
+        game.done = true;
+        var secs = Math.round((Date.now() - game.startedAt) / 1000);
+        setMsg(gameMsg, '🎉 任務完成！用時 ' + secs + ' 秒，你是未來製造所的守護者了。', true);
+      } else {
+        setMsg(gameMsg, '守護者搖搖頭：「再想想，去使用須知找答案，收集齊了再走近我。」', false);
+        game.leaves = 4; game.leafPos[4].got = false;
+      }
+    }
+    document.addEventListener('keydown', function (e) {
+      if (tab.value !== 'game') return;
+      var m = { ArrowUp: [0, -6], ArrowDown: [0, 6], ArrowLeft: [-5, 0], ArrowRight: [5, 0],
+                w: [0, -6], s: [0, 6], a: [-5, 0], d: [5, 0] }[e.key];
+      if (m) { e.preventDefault(); movePlayer(m[0], m[1]); }
+    });
+
+    /* ===== 初始化 ===== */
+    onMounted(function () {
+      newGame();
+      callApi('config').then(function (cfg) {
+        areas.value = cfg.areas; periods.value = cfg.periods; purposes.value = cfg.purposes;
+        if (areas.value.length) form.areaId = areas.value[0].id;
+        if (purposes.value.length) form.purpose = purposes.value[0];
+        if (periods.value.length) blockForm.periodId = periods.value[0].id;
+      }).catch(function (err) { setMsg(overviewMsg, '連不上後端：' + err.message, false); });
+    });
+
+    return {
+      tabs: tabs, tab: tab, switchTab: switchTab,
+      areas: areas, periods: periods, purposes: purposes,
+      today: today, maxDate: maxDate, areaName: areaName, periodLabel: periodLabel,
+      weekOffset: weekOffset, weekDays: weekDays, overviewDate: overviewDate,
+      overview: overview, overviewMsg: overviewMsg,
+      backToToday: backToToday, pickDay: pickDay, cellClick: cellClick,
+      form: form, selectedArea: selectedArea, submitting: submitting,
+      togglePeriod: togglePeriod, submitBooking: submitBooking, bookMsg: bookMsg,
+      cancelForm: cancelForm, myBookings: myBookings, cancelMsg: cancelMsg,
+      lookupBooking: lookupBooking, cancelBooking: cancelBooking,
+      adminPassword: adminPassword, adminToken: adminToken, adminData: adminData,
+      adminGroups: adminGroups, blockForm: blockForm, adminMsg: adminMsg,
+      adminLogin: adminLogin, adminLogout: adminLogout, loadAdmin: loadAdmin,
+      adminReview: adminReview, adminCancel: adminCancel,
+      addBlock: addBlock, removeBlock: removeBlock, redeem: redeem, exportCsv: exportCsv,
+      game: game, gameMsg: gameMsg, newGame: newGame, movePlayer: movePlayer
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
