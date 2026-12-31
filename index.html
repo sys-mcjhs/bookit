@@ -63,6 +63,13 @@
     padding:7px 10px;cursor:pointer;text-align:center;font-size:13px;min-width:62px}
   .day.selected{background:var(--green2);color:#fff}
   .day.closed{opacity:.45}
+  .status-legend{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 12px}
+  .status-legend-item{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}
+  .status-legend-dot{width:13px;height:13px;border-radius:4px;flex:none}
+  .status-legend-dot.available{background:#bad5ce}
+  .status-legend-dot.partial{background:#e6ba61}
+  .status-legend-dot.full{background:#d8837a}
+  .status-legend-dot.blocked{background:#b8ada3}
   .gridwrap{overflow-x:auto}
   table.grid{border-collapse:collapse;min-width:760px;width:100%}
   table.grid th,table.grid td{border:1px solid var(--border);padding:8px;text-align:center;font-size:14px}
@@ -139,6 +146,12 @@
   <!-- 預約總覽 -->
   <section class="tab" v-if="tab === 'overview'">
     <h2>預約總覽</h2>
+    <div class="status-legend" aria-label="預約狀態圖例">
+      <span class="status-legend-item"><span class="status-legend-dot available"></span>可預約</span>
+      <span class="status-legend-item"><span class="status-legend-dot partial"></span>尚有名額</span>
+      <span class="status-legend-item"><span class="status-legend-dot full"></span>已額滿</span>
+      <span class="status-legend-item"><span class="status-legend-dot blocked"></span>暫停預約</span>
+    </div>
     <p class="hint">綠色可預約、黃色部分預約、紅色額滿／已預約、灰色封鎖／不開放。
       數字為已登記／上限，點綠色或黃色格子直接預約。總覽不顯示預約者姓名。</p>
     <div class="row">
@@ -436,6 +449,7 @@ createApp({
 
     /* ===== 預約總覽 ===== */
     var weekOffset = ref(0), overviewDate = ref(today), overview = ref(null);
+    var overviewRequestId = 0;
     var weekDays = computed(function () {
       var start = addDays(today, weekOffset.value * 7);
       var names = ['日', '一', '二', '三', '四', '五', '六'];
@@ -453,15 +467,29 @@ createApp({
     }
     function pickDay(date) { overviewDate.value = date; loadOverview(); }
     function loadOverview() {
-      callApi('overview', { date: overviewDate.value }).then(function (data) {
+      var requestId = ++overviewRequestId;
+      var date = overviewDate.value;
+      callApi('overview', { date: date }).then(function (data) {
+        if (requestId !== overviewRequestId) return;
         overview.value = data; setMsg(overviewMsg, '', true);
-      }).catch(function (err) { setMsg(overviewMsg, err.message, false); });
+      }).catch(function (err) {
+        if (requestId === overviewRequestId) setMsg(overviewMsg, err.message, false);
+      });
+    }
+    function showOverviewDate(date) {
+      var dayOffset = Math.round(
+        (new Date(date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000
+      );
+      weekOffset.value = Math.floor(dayOffset / 7);
+      overviewDate.value = date;
+      loadOverview();
     }
     function cellClick(periodId, areaId, status) {
       if (status !== 'available' && status !== 'partial') return;
       form.date = overviewDate.value;
       form.periodIds = [periodId];
       form.areaId = areaId;
+      loadOverview();
       switchTab('book');
     }
 
@@ -480,14 +508,16 @@ createApp({
     }
     function submitBooking() {
       submitting.value = true;
+      var bookingDate = form.date;
       callApi('createBooking', {
-        date: form.date, periodIds: form.periodIds.slice(), areaId: form.areaId,
+        date: bookingDate, periodIds: form.periodIds.slice(), areaId: form.areaId,
         headcount: form.headcount, purpose: form.purpose,
         name: form.name, email: form.email, note: form.note
       }).then(function (res) {
         setMsg(bookMsg, res.message + '\n取消代碼：' + res.cancelCode +
           '\n（取消時需要 Email + 這組代碼，請拍照或抄下來）', true);
         form.periodIds = [];
+        showOverviewDate(bookingDate);
       }).catch(function (err) {
         setMsg(bookMsg, err.message, false);
       }).then(function () { submitting.value = false; });
