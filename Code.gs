@@ -249,6 +249,12 @@ function parseDate_(dateStr) {
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
 
+function sheetDateStr_(value) {
+  return value instanceof Date
+    ? Utilities.formatDate(value, TZ, 'yyyy-MM-dd')
+    : String(value || '');
+}
+
 function isWeekend_(dateStr) {
   var day = parseDate_(dateStr).getDay();
   return day === 0 || day === 6;
@@ -289,9 +295,9 @@ function overview_(dateStr) {
   var date = dateStr || todayStr_();
   parseDate_(date);
   var bookings = readRows_('bookings').filter(function (b) {
-    return String(b.date) === date && ACTIVE_STATUSES.indexOf(String(b.status)) >= 0;
+    return sheetDateStr_(b.date) === date && ACTIVE_STATUSES.indexOf(String(b.status)) >= 0;
   });
-  var blocks = readRows_('blocks').filter(function (b) { return String(b.date) === date; });
+  var blocks = readRows_('blocks').filter(function (b) { return sheetDateStr_(b.date) === date; });
   var closed = isWeekend_(date);
 
   var grid = PERIODS.map(function (period) {
@@ -375,13 +381,13 @@ function assertSlotFree_(date, periodId, area, headcount) {
   var period = periodById_(periodId);
   var blocks = readRows_('blocks');
   var blocked = blocks.some(function (bl) {
-    return String(bl.date) === date && bl.periodId === periodId &&
+    return sheetDateStr_(bl.date) === date && bl.periodId === periodId &&
       (!bl.areaId || bl.areaId === area.id);
   });
   if (blocked) throw new Error(period.label + ' ' + area.name + ' 已封鎖，無法預約。');
 
   var sameSlot = readRows_('bookings').filter(function (b) {
-    return String(b.date) === date && b.periodId === periodId &&
+    return sheetDateStr_(b.date) === date && b.periodId === periodId &&
       ACTIVE_STATUSES.indexOf(String(b.status)) >= 0;
   });
   if (area.id === 'whole' && sameSlot.length) {
@@ -417,7 +423,7 @@ function findByEmailCode_(email, cancelCode) {
 
 function publicBooking_(b) {
   return {
-    groupId: b.groupId, date: String(b.date), periodId: b.periodId,
+    groupId: b.groupId, date: sheetDateStr_(b.date), periodId: b.periodId,
     periodLabel: b.periodLabel, areaId: b.areaId, areaName: b.areaName,
     headcount: Number(b.headcount), purpose: b.purpose, name: b.name,
     email: b.email, note: b.note, status: b.status, createdAt: String(b.createdAt)
@@ -457,7 +463,7 @@ function adminList_() {
     .map(publicBooking_)
     .sort(function (a, b) { return (a.date + a.periodId).localeCompare(b.date + b.periodId); });
   var blocks = readRows_('blocks').map(function (bl) {
-    return { id: bl.id, date: String(bl.date), periodId: bl.periodId,
+    return { id: bl.id, date: sheetDateStr_(bl.date), periodId: bl.periodId,
              areaId: bl.areaId || '', reason: bl.reason || '' };
   });
   var emails = {};
